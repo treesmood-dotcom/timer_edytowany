@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Las Duchów Timer - ElderMT2 (regulowany resp)</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #0d1117;
+            color: #c9d1d9;
+            padding: 20px;
+            margin: 0;
+            min-height: 100vh;
+        }
+        h1 { color: #58a6ff; text-align: center; margin-bottom: 10px; }
+        .info { text-align: center; color: #8b949e; margin-bottom: 25px; font-size: 0.95em; }
+        #current { text-align: center; font-size: 1.4em; margin: 15px 0; color: #79c0ff; }
+        .controls {
+            text-align: center;
+            margin: 20px 0;
+        }
+        select, input[type="number"], button {
+            padding: 12px 20px;
+            font-size: 1.1em;
+            border-radius: 6px;
+            border: none;
+            margin: 0 8px;
+            cursor: pointer;
+        }
+        select, input[type="number"] { 
+            background: #21262d; 
+            color: white; 
+            text-align: center;
+            width: 80px;
+        }
+        input[type="number"]::-webkit-outer-spin-button,
+        input[type="number"]::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        button { 
+            background: #238636; 
+            color: white; 
+            font-weight: bold; 
+        }
+        button:hover { background: #2ea043; }
+        .reset-btn { background: #c94e4e; }
+        .reset-btn:hover { background: #da6b6b; }
+        .set-btn { background: #1f6feb; }
+        .set-btn:hover { background: #388bfd; }
+        table {
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+            border-collapse: collapse;
+            background: #161b22;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+        }
+        th, td {
+            padding: 14px;
+            text-align: center;
+            border-bottom: 1px solid #30363d;
+        }
+        th { background: #1f6feb; color: white; font-weight: bold; }
+        .time { font-size: 1.7em; font-weight: bold; }
+        .soon { color: #f85149; }
+        .mid { color: #f0883e; }
+        .far { color: #56d364; }
+        .channel { font-weight: bold; font-size: 1.2em; }
+        tr:hover { background: #1f2937; }
+        .cycle-info {
+            text-align: center;
+            margin: 10px 0;
+            font-size: 1.1em;
+            color: #58a6ff;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Las Duchów – Timer Metinów (regulowany resp)</h1>
+    <div class="info">
+        Wybierz kanał → zabij metiny → „ZBIŁEM TERAZ”<br>
+        <strong>Aktualny resp: <span id="currentCycle">40 min</span></strong>
+    </div>
+
+    <div id="current">Aktualny czas: —</div>
+
+    <div class="controls">
+        <label>Czas respu:</label>
+        <input type="number" id="cycleMin" value="40" min="1" max="120">
+        <button class="set-btn" onclick="setCycle()">USTAW</button>
+        
+        <select id="channel">
+            <option value="0">Kanał 1</option>
+            <option value="1">Kanał 2</option>
+            <option value="2">Kanał 3</option>
+            <option value="3">Kanał 4</option>
+            <option value="4">Kanał 5</option>
+            <option value="5">Kanał 6</option>
+        </select>
+        <button onclick="markAsKilled()">ZBIŁEM TERAZ</button>
+        <button class="reset-btn" onclick="resetAll()">Resetuj wszystko</button>
+    </div>
+
+    <table id="table">
+        <thead>
+            <tr>
+                <th>Kanał</th>
+                <th>Następny resp</th>
+                <th>Pozostało</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <script>
+        let CYCLE_MIN = 40;
+        let CYCLE = CYCLE_MIN * 60 * 1000; // milisekundy
+        let times = JSON.parse(localStorage.getItem('lasDuchowTimes')) || Array(6).fill(0);
+
+        function save() {
+            localStorage.setItem('lasDuchowTimes', JSON.stringify(times));
+            localStorage.setItem('cycleMin', CYCLE_MIN.toString());
+        }
+
+        function load() {
+            const savedCycle = localStorage.getItem('cycleMin');
+            if (savedCycle) {
+                CYCLE_MIN = parseInt(savedCycle);
+                CYCLE = CYCLE_MIN * 60 * 1000;
+                document.getElementById('cycleMin').value = CYCLE_MIN;
+            }
+        }
+
+        function setCycle() {
+            const newMin = parseInt(document.getElementById('cycleMin').value);
+            if (newMin >= 1 && newMin <= 120) {
+                CYCLE_MIN = newMin;
+                CYCLE = CYCLE_MIN * 60 * 1000;
+                document.getElementById('currentCycle').textContent = `${CYCLE_MIN} min`;
+                save();
+                render();
+                alert(`Ustawiono resp na ${CYCLE_MIN} minut! Nowe markowania użyją tej wartości.`);
+            } else {
+                alert('Wpisz 1-120 minut');
+            }
+        }
+
+        function markAsKilled() {
+            const ch = parseInt(document.getElementById('channel').value);
+            times[ch] = Date.now() + CYCLE;
+            save();
+            render();
+        }
+
+        function resetAll() {
+            if (!confirm('Na pewno zresetować wszystkie timery?')) return;
+            times = Array(6).fill(0);
+            save();
+            render();
+        }
+
+        function formatTime(ms) {
+            if (ms <= 0) return 'GOTOWE!';
+            const min = Math.floor(ms / 60000);
+            const sec = Math.floor((ms % 60000) / 1000);
+            return `${min}:${sec.toString().padStart(2,'0')}`;
+        }
+
+        function getColor(ms) {
+            if (ms < 5*60*1000) return 'soon';
+            if (ms < 15*60*1000) return 'mid';
+            return 'far';
+        }
+
+        function render() {
+            const now = Date.now();
+            document.getElementById('current').textContent =
+                'Aktualny czas: ' + new Date().toLocaleTimeString('pl-PL');
+
+            document.getElementById('currentCycle').textContent = `${CYCLE_MIN} min`;
+
+            const tbody = document.querySelector('#table tbody');
+            tbody.innerHTML = '';
+
+            const data = [];
+            for (let i = 0; i < 6; i++) {
+                let next = times[i];
+                if (next <= now) next = 0;
+                const remaining = next ? next - now : 0;
+                data.push({
+                    ch: i + 1,
+                    remainingMs: remaining,
+                    remainingStr: formatTime(remaining),
+                    nextStr: next ? new Date(next).toLocaleTimeString('pl-PL', {hour:'2-digit', minute:'2-digit'}) : '—',
+                    color: getColor(remaining)
+                });
+            }
+
+            data.sort((a,b) => a.remainingMs - b.remainingMs);
+
+            data.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="channel">K${row.ch}</td>
+                    <td>${row.nextStr}</td>
+                    <td class="time ${row.color}">${row.remainingStr}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // start
+        load();
+        render();
+        setInterval(render, 1000);
+    </script>
+</body>
+</html>
